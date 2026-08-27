@@ -1,0 +1,1700 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Detector de Distracción por Celular</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+  body{
+    background:#09080D; color:#E9E6EF;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+    min-height:100vh; overflow-x:hidden;
+  }
+  .hidden{ display:none !important; }
+
+  /* ===== PANTALLA DE SELECCIÓN DE ROL ===== */
+  #roleScreen{
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; padding:40px 20px;
+  }
+  .role-header{ text-align:center; max-width:600px; margin-bottom:40px; }
+  .role-header h1{ font-size:22px; font-weight:600; letter-spacing:6px; text-transform:uppercase; margin-bottom:10px; }
+  .role-header p{ font-size:13px; color:#8C8798; letter-spacing:1px; line-height:1.6; }
+  .role-cards{ display:grid; grid-template-columns:1fr 1fr; gap:20px; width:100%; max-width:680px; }
+  .role-card{
+    background:#09080D; border:1px solid #3A3545; border-radius:6px; padding:32px 24px;
+    cursor:pointer; text-align:center; transition:all .25s ease;
+  }
+  .role-card:hover{ border-color:#E9E6EF; transform:translateY(-3px); }
+  .role-card .icon{
+    width:52px; height:52px; border:1px solid #3A3545; border-radius:50%; display:flex;
+    align-items:center; justify-content:center; margin:0 auto 18px; font-size:22px;
+  }
+  .role-card h3{ font-size:15px; letter-spacing:2px; text-transform:uppercase; margin-bottom:10px; font-weight:600; }
+  .role-card p{ font-size:12px; color:#8C8798; line-height:1.6; }
+  @media (max-width:520px){ .role-cards{ grid-template-columns:1fr; } }
+
+  /* ===== APP SHELL ===== */
+  .app{ display:none; min-height:100vh; flex-direction:column; align-items:center; padding:40px 20px; }
+  .app.active{ display:flex; }
+
+  .header{ text-align:center; margin-bottom:28px; max-width:680px; width:100%; position:relative; }
+  .header h1{ font-size:20px; font-weight:600; letter-spacing:5px; text-transform:uppercase; margin-bottom:8px; }
+  .header p{ font-size:12px; color:#8C8798; letter-spacing:1px; line-height:1.6; }
+  .back-btn{
+    position:absolute; left:0; top:0; background:transparent; border:1px solid #3A3545; color:#8C8798;
+    padding:6px 12px; border-radius:4px; font-size:11px; letter-spacing:1px; text-transform:uppercase;
+    cursor:pointer; transition:all .2s;
+  }
+  .back-btn:hover{ border-color:#E9E6EF; color:#E9E6EF; }
+
+  /* ===== STATUS BAR (cámara) ===== */
+  .status-container{ width:100%; max-width:680px; margin-bottom:24px; }
+  .status-bar{
+    width:100%; padding:16px 24px; border:1px solid #3A3545; border-radius:4px; text-align:center;
+    font-size:15px; font-weight:500; letter-spacing:4px; text-transform:uppercase; transition:all .3s ease;
+    background:#09080D; position:relative; overflow:hidden;
+  }
+  .status-bar.atento{ color:#E9E6EF; border-color:#514A5D; }
+  .status-bar.distraccion{
+    color:#09080D; background:#E9E6EF; border-color:#E9E6EF; animation:flash .6s ease-in-out infinite alternate; font-weight:700;
+  }
+  @keyframes flash{
+    0%{ background:#E9E6EF; color:#09080D; }
+    100%{ background:#09080D; color:#E9E6EF; border-color:#E9E6EF; }
+  }
+
+  /* ===== VIDEO ===== */
+  .video-wrapper{
+    position:relative; width:100%; max-width:640px; border:1px solid #3A3545; border-radius:4px;
+    overflow:hidden; background:#17141D019; aspect-ratio:4/3; display:flex; align-items:center;
+    justify-content:center; margin-bottom:24px;
+  }
+  .video-wrapper video, .video-wrapper canvas{ position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; }
+  .video-wrapper canvas{ z-index:2; }
+  .video-placeholder{ text-align:center; padding:20px; }
+  .video-placeholder .icon{
+    width:48px; height:48px; border:1px solid #3A3545; border-radius:50%; display:flex; align-items:center;
+    justify-content:center; margin:0 auto 16px; font-size:20px; color:#625B6D;
+  }
+  .video-placeholder p{ font-size:12px; color:#625B6D; letter-spacing:2px; text-transform:uppercase; }
+
+  /* ===== CONTROLS ===== */
+  .controls{ display:flex; flex-direction:column; align-items:center; gap:16px; width:100%; max-width:640px; }
+  .btn-start{
+    width:100%; padding:16px 32px; background:#E9E6EF; color:#09080D; border:none; border-radius:4px;
+    font-size:14px; font-weight:600; letter-spacing:3px; text-transform:uppercase; cursor:pointer;
+    transition:opacity .2s ease, transform .1s ease;
+  }
+  .btn-start:hover{ opacity:.85; }
+  .btn-start:active{ transform:scale(.98); }
+  .btn-start:disabled{ opacity:.3; cursor:not-allowed; }
+  .btn-stop{
+    width:100%; padding:14px 32px; background:transparent; color:#E9E6EF; border:1px solid #3A3545;
+    border-radius:4px; font-size:13px; font-weight:500; letter-spacing:2px; text-transform:uppercase;
+    cursor:pointer; transition:all .2s ease; display:none;
+  }
+  .btn-stop:hover{ border-color:#E9E6EF; }
+
+  /* ===== INFO PANEL ===== */
+  .info-panel{ width:100%; max-width:640px; margin-top:24px; border:1px solid #292532; border-radius:4px; overflow:hidden; }
+  .info-row{
+    display:flex; justify-content:space-between; align-items:center; padding:12px 20px;
+    border-bottom:1px solid #1D1A24; font-size:12px; letter-spacing:1px;
+  }
+  .info-row:last-child{ border-bottom:none; }
+  .info-label{ color:#746D80; text-transform:uppercase; }
+  .info-value{ color:#E9E6EF; font-weight:500; font-variant-numeric:tabular-nums; }
+
+  /* ===== LOADING OVERLAY ===== */
+  .loading-overlay{
+    position:fixed; top:0; left:0; width:100%; height:100%; background:#09080D; display:flex;
+    flex-direction:column; align-items:center; justify-content:center; z-index:100; opacity:0;
+    pointer-events:none; transition:opacity .4s ease;
+  }
+  .loading-overlay.visible{ opacity:1; pointer-events:all; }
+  .loading-spinner{
+    width:32px; height:32px; border:1px solid #3A3545; border-top-color:#E9E6EF; border-radius:50%;
+    animation:spin .8s linear infinite; margin-bottom:20px;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  .loading-overlay p{ font-size:12px; color:#746D80; letter-spacing:2px; text-transform:uppercase; }
+
+  /* ===== PANEL DE VINCULACIÓN (compartido) ===== */
+  .link-panel{
+    width:100%; max-width:640px; margin-top:24px; border:1px solid #292532; border-radius:4px; padding:20px;
+  }
+  .link-panel h2{ font-size:12px; letter-spacing:2px; text-transform:uppercase; color:#8C8798; margin-bottom:16px; }
+  .peer-id-box{
+    padding:12px 16px; background:#17141D019; border:1px solid #3A3545; border-radius:4px; display:flex;
+    align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;
+  }
+  .peer-id-box span{ font-family:monospace; font-size:14px; font-weight:600; color:#E9E6EF; letter-spacing:1px; }
+  .copy-btn{
+    background:transparent; border:1px solid #3A3545; color:#E9E6EF; padding:5px 12px; border-radius:4px;
+    font-size:11px; font-weight:600; cursor:pointer; transition:all .2s; white-space:nowrap;
+  }
+  .copy-btn:hover{ border-color:#E9E6EF; }
+  .fg{ display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+  .fl{ font-size:11px; font-weight:600; color:#8C8798; text-transform:uppercase; letter-spacing:.5px; }
+  .fi{
+    padding:10px 12px; border-radius:4px; border:1px solid #3A3545; background:#17141D019; color:#E9E6EF;
+    font-family:monospace; font-size:13px; outline:none; transition:border .2s; width:100%;
+  }
+  .fi:focus{ border-color:#E9E6EF; }
+  .fi::placeholder{ color:#514A5D; }
+  .link-status{
+    display:flex; align-items:center; gap:8px; font-size:12px; color:#8C8798; padding:10px 0 4px;
+  }
+  .link-status .dot{ width:7px; height:7px; border-radius:50%; background:#514A5D; }
+  .link-status.on .dot{ background:#E9E6EF; animation:pulse 2s infinite; }
+  .link-status.on{ color:#E9E6EF; }
+  @keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:.4; } }
+
+  /* ===== CENTRAL — layout ===== */
+  .central-wrap{ width:100%; max-width:900px; display:flex; flex-direction:column; gap:24px; }
+  .central-stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; width:100%; }
+  .c-stat{ border:1px solid #292532; border-radius:4px; padding:14px; text-align:center; }
+  .c-stat .lbl{ font-size:10px; color:#746D80; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+  .c-stat .val{ font-size:24px; font-weight:700; }
+  @media(max-width:520px){ .central-stats{ grid-template-columns:repeat(2,1fr); } }
+
+  .slots-title{ font-size:12px; letter-spacing:2px; text-transform:uppercase; color:#8C8798; margin-bottom:2px; }
+
+  .device-slot{ border:1px solid #292532; border-radius:4px; padding:18px 20px; }
+  .device-slot.linked{ border-color:#3A3545; }
+
+  .slot-link-form{ display:flex; flex-direction:column; gap:10px; }
+  .slot-link-row{ display:flex; gap:10px; }
+  .slot-link-row .fi{ flex:1; }
+  .btn-link{
+    background:#E9E6EF; color:#09080D; border:none; border-radius:4px; padding:0 20px; font-size:12px;
+    font-weight:700; letter-spacing:1px; text-transform:uppercase; cursor:pointer; white-space:nowrap;
+  }
+  .btn-link:hover{ opacity:.85; }
+  .btn-link:disabled{ opacity:.3; cursor:not-allowed; }
+
+  .device-card-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .device-name{ font-size:13px; font-weight:700; letter-spacing:1px; display:flex; align-items:center; gap:8px; }
+  .device-name .dot{ width:8px; height:8px; border-radius:50%; background:#E9E6EF; animation:pulse 2s infinite; }
+  .btn-unlink{
+    background:transparent; border:1px solid #3A3545; color:#8C8798; padding:5px 12px; border-radius:4px;
+    font-size:10px; letter-spacing:1px; text-transform:uppercase; cursor:pointer; transition:all .2s;
+  }
+  .btn-unlink:hover{ border-color:#E9E6EF; color:#E9E6EF; }
+
+  .device-body{ display:flex; flex-direction:column; gap:12px; }
+  .device-thumb{
+    width:100%; aspect-ratio:16/9; background:#17141D019; border:1px solid #292532; border-radius:4px;
+    overflow:hidden; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+  }
+  .device-thumb img{ width:100%; height:100%; object-fit:cover; }
+  .device-thumb .placeholder-icon{ color:#3A3545; font-size:32px; }
+  .device-meta{ width:100%; font-size:12px; color:#8C8798; line-height:2; }
+  .device-meta strong{ color:#E9E6EF; }
+  .device-status-badge{
+    display:inline-block; font-size:10px; letter-spacing:1px; text-transform:uppercase; padding:3px 10px;
+    border-radius:10px; border:1px solid #3A3545; color:#8C8798;
+  }
+  .device-status-badge.alerta{ border-color:#E9E6EF; color:#09080D; background:#E9E6EF; font-weight:700; }
+
+  /* ===== GRID DE CÁMARAS ESTILO VIDEOLLAMADA ===== */
+  .camera-grid{ display:grid; grid-template-columns:1fr; gap:14px; margin-top:10px; }
+  .camera-grid[data-count="2"]{ grid-template-columns:1fr 1fr; }
+  .camera-grid[data-count="3"]{ grid-template-columns:1fr 1fr; }
+  .camera-grid[data-count="3"] .device-slot:nth-child(3){
+    grid-column:1 / -1; width:100%; max-width:calc(50% - 7px); margin:0 auto;
+  }
+  .camera-grid[data-count="4"]{ grid-template-columns:1fr 1fr; }
+  .camera-grid .btn-add-slot{ grid-column:1 / -1; }
+  @media (max-width:520px){
+    .camera-grid[data-count="2"], .camera-grid[data-count="3"], .camera-grid[data-count="4"]{
+      grid-template-columns:1fr;
+    }
+    .camera-grid[data-count="3"] .device-slot:nth-child(3){ max-width:100%; }
+  }
+
+  .btn-add-slot{
+    width:100%; padding:14px; background:transparent; border:1px dashed #3A3545; color:#8C8798; border-radius:4px;
+    font-size:12px; letter-spacing:2px; text-transform:uppercase; cursor:pointer; transition:all .2s;
+  }
+  .btn-add-slot:hover{ border-color:#E9E6EF; color:#E9E6EF; }
+  .btn-add-slot:disabled{ opacity:.3; cursor:not-allowed; }
+
+  /* ===== ALERTAS FEED ===== */
+  .alerts-panel{ border:1px solid #292532; border-radius:4px; overflow:hidden; }
+  .alerts-panel-head{
+    padding:14px 20px; border-bottom:1px solid #292532; font-size:12px; letter-spacing:2px;
+    text-transform:uppercase; color:#8C8798; display:flex; justify-content:space-between; align-items:center;
+  }
+  .alerts-badge{ background:#E9E6EF; color:#09080D; font-size:10px; font-weight:700; padding:2px 8px; border-radius:10px; }
+  .alerts-body{ max-height:420px; overflow-y:auto; }
+  .alert-item{
+    padding:14px 20px; border-bottom:1px solid #1D1A24; display:flex; gap:14px; align-items:flex-start;
+    animation:slideIn .3s ease-out;
+  }
+  @keyframes slideIn{ from{ opacity:0; transform:translateX(10px); } to{ opacity:1; transform:translateX(0); } }
+  .alert-item:last-child{ border-bottom:none; }
+  .alert-thumb{ width:64px; height:48px; border-radius:4px; overflow:hidden; background:#17141D019; border:1px solid #292532; flex-shrink:0; }
+  .alert-thumb img{ width:100%; height:100%; object-fit:cover; }
+  .alert-info{ flex:1; }
+  .alert-info .top-row{ display:flex; justify-content:space-between; gap:10px; margin-bottom:4px; }
+  .alert-info .dev{ font-size:12px; font-weight:700; color:#E9E6EF; }
+  .alert-info .time{ font-size:11px; color:#746D80; font-family:monospace; }
+  .alert-info .msg{ font-size:12px; color:#999; }
+  .no-alerts{ text-align:center; padding:40px 20px; color:#514A5D; font-size:12px; letter-spacing:1px; text-transform:uppercase; }
+
+  /* ===== TOAST ===== */
+  .toast-c{ position:fixed; top:20px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:8px; }
+  .toast{
+    padding:10px 18px; border-radius:4px; font-size:12px; font-weight:600; background:#17141D; border:1px solid #3A3545;
+    color:#E9E6EF; animation:tIn .3s ease-out, tOut .3s ease-in 3.2s forwards; max-width:320px;
+  }
+  @keyframes tIn{ from{ opacity:0; transform:translateX(20px); } to{ opacity:1; transform:translateX(0); } }
+  @keyframes tOut{ from{ opacity:1; } to{ opacity:0; transform:translateY(-6px); } }
+
+  @media (max-width:480px){
+    .app{ padding:24px 16px; }
+    .header h1{ font-size:16px; letter-spacing:4px; }
+    .status-bar{ font-size:12px; letter-spacing:2px; padding:12px 16px; }
+    .back-btn{ position:static; display:inline-block; margin-bottom:14px; }
+  }
+
+  /* ===== TEMA NERGIGANTE — Monster Hunter World ===== */
+  :root{
+    --nergi-black:#09080D;
+    --nergi-panel:#111019;
+    --nergi-panel-2:#17141D;
+    --nergi-border:#3A3545;
+    --nergi-steel:#8C8798;
+    --nergi-light:#E9E6EF;
+    --nergi-purple:#6E3B78;
+    --nergi-violet:#9B4DAA;
+    --nergi-crimson:#B72D3B;
+    --nergi-danger:#E34A55;
+    --nergi-spike:#D7C9DE;
+  }
+
+  body{
+    background:
+      radial-gradient(circle at 50% -10%, rgba(110,59,120,.16), transparent 38%),
+      linear-gradient(145deg, #09080D 0%, #0D0B12 55%, #09080D 100%);
+    color:var(--nergi-light);
+  }
+
+  body::before{
+    content:"";
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    opacity:.055;
+    background-image:
+      linear-gradient(135deg, transparent 45%, #D7C9DE 46%, transparent 47%),
+      linear-gradient(45deg, transparent 45%, #6E3B78 46%, transparent 47%);
+    background-size:34px 34px;
+    mix-blend-mode:screen;
+  }
+
+  .role-header h1,.header h1{
+    text-shadow:0 0 18px rgba(155,77,170,.25);
+  }
+
+  .role-card,
+  .status-bar,
+  .video-wrapper,
+  .info-panel,
+  .link-panel,
+  .c-stat,
+  .device-slot,
+  .alerts-panel{
+    background:rgba(17,16,25,.82);
+    border-color:var(--nergi-border);
+    box-shadow:0 0 0 1px rgba(155,77,170,.035), 0 12px 35px rgba(0,0,0,.22);
+  }
+
+  .role-card:hover,
+  .back-btn:hover,
+  .copy-btn:hover,
+  .btn-stop:hover,
+  .btn-unlink:hover,
+  .btn-add-slot:hover{
+    border-color:var(--nergi-violet);
+    color:var(--nergi-light);
+    box-shadow:0 0 16px rgba(155,77,170,.16);
+  }
+
+  .role-card .icon,
+  .video-placeholder .icon{
+    border-color:var(--nergi-border);
+    color:var(--nergi-steel);
+  }
+
+  .status-bar.atento{
+    color:var(--nergi-spike);
+    border-color:#564D61;
+    box-shadow:inset 0 0 18px rgba(110,59,120,.08);
+  }
+
+  .status-bar.distraccion{
+    color:#FFF;
+    background:linear-gradient(90deg, #721F2A, #B72D3B, #721F2A);
+    border-color:var(--nergi-danger);
+    box-shadow:0 0 22px rgba(227,74,85,.28);
+  }
+
+  @keyframes flash{
+    0%{background:#721F2A;color:#FFF;border-color:#B72D3B;}
+    100%{background:#171019;color:#E9E6EF;border-color:#E34A55;}
+  }
+
+  .btn-start,.btn-link{
+    background:linear-gradient(135deg,#9B4DAA,#6E3B78);
+    color:#FFF;
+    box-shadow:0 5px 18px rgba(110,59,120,.25);
+  }
+
+  .btn-start:hover,.btn-link:hover{
+    opacity:1;
+    background:linear-gradient(135deg,#B15BC1,#7E438A);
+  }
+
+  .btn-stop{
+    color:var(--nergi-light);
+    border-color:#4B4455;
+  }
+
+  .fi{
+    background:#0D0C12;
+    border-color:#3A3545;
+    color:var(--nergi-light);
+  }
+
+  .fi:focus{
+    border-color:var(--nergi-violet);
+    box-shadow:0 0 0 2px rgba(155,77,170,.12);
+  }
+
+  .peer-id-box{
+    background:#0D0C12;
+    border-color:#3A3545;
+  }
+
+  .link-status.on .dot,
+  .device-name .dot{
+    background:var(--nergi-violet);
+    box-shadow:0 0 10px rgba(155,77,170,.65);
+  }
+
+  .link-status.on{
+    color:#CFA6D8;
+  }
+
+  .device-status-badge.alerta{
+    border-color:var(--nergi-danger);
+    color:#FFF;
+    background:linear-gradient(90deg,#721F2A,#B72D3B);
+    box-shadow:0 0 12px rgba(227,74,85,.18);
+  }
+
+  .alerts-badge{
+    background:var(--nergi-crimson);
+    color:#FFF;
+  }
+
+  .loading-spinner{
+    border-color:#3A3545;
+    border-top-color:var(--nergi-violet);
+    box-shadow:0 0 14px rgba(155,77,170,.18);
+  }
+
+  .toast{
+    background:#17141D;
+    border-color:#4B4455;
+    box-shadow:0 8px 24px rgba(0,0,0,.35), 0 0 14px rgba(110,59,120,.1);
+  }
+
+  .c-stat .val{
+    color:#D7C9DE;
+    text-shadow:0 0 12px rgba(155,77,170,.16);
+  }
+
+  .alert-info .dev{
+    color:#D7C9DE;
+  }
+
+  .device-thumb,.alert-thumb{
+    background:#0D0C12;
+    border-color:#292532;
+  }
+
+  .btn-add-slot{
+    border-color:#4B4455;
+    color:#8C8798;
+  }
+
+  /* Espinas angulares decorativas */
+  .header::after,
+  .role-header::after{
+    content:"";
+    display:block;
+    width:90px;
+    height:2px;
+    margin:14px auto 0;
+    background:linear-gradient(90deg,transparent,#9B4DAA,#B72D3B,#9B4DAA,transparent);
+    box-shadow:0 0 12px rgba(155,77,170,.35);
+    clip-path:polygon(0 50%,15% 20%,30% 50%,45% 10%,60% 50%,75% 25%,90% 50%,100% 0,100% 100%,90% 50%,75% 75%,60% 50%,45% 90%,30% 50%,15% 80%);
+  }
+
+  .video-wrapper::after{
+    content:"";
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    border:1px solid rgba(155,77,170,.14);
+    box-shadow:inset 0 0 35px rgba(0,0,0,.35);
+  }
+
+
+  /* ============================================================
+     REDISEÑO NERGIGANTE — HUD DE CACERÍA
+     ============================================================ */
+  :root{
+    --hunt-bg:#07070A;
+    --hunt-panel:#111016;
+    --hunt-panel-2:#18151D;
+    --hunt-line:#39313F;
+    --hunt-muted:#81798B;
+    --hunt-text:#EEEAF1;
+    --hunt-purple:#7E438A;
+    --hunt-purple-bright:#B45BC0;
+    --hunt-red:#A92838;
+    --hunt-red-bright:#E14A57;
+    --hunt-gold:#C5A46D;
+  }
+
+  body{
+    background:
+      radial-gradient(ellipse at 15% 0%,rgba(126,67,138,.18),transparent 32%),
+      radial-gradient(ellipse at 90% 90%,rgba(169,40,56,.11),transparent 35%),
+      var(--hunt-bg);
+  }
+
+  /* Pantalla inicial convertida en una especie de tablón de misión */
+  #roleScreen{
+    position:relative;
+    padding:56px 20px;
+  }
+
+  #roleScreen::before{
+    content:"HUNT // NERGIGANTE";
+    position:absolute;
+    top:22px;
+    left:28px;
+    font:700 10px/1 monospace;
+    letter-spacing:3px;
+    color:#655D6D;
+  }
+
+  .role-header{
+    max-width:820px;
+    width:100%;
+    text-align:left;
+    margin-bottom:28px;
+    padding:28px 30px 22px;
+    border-left:3px solid var(--hunt-purple-bright);
+    border-bottom:1px solid var(--hunt-line);
+    background:linear-gradient(90deg,rgba(126,67,138,.10),transparent 70%);
+  }
+
+  .role-header h1{
+    font-size:clamp(25px,5vw,46px);
+    letter-spacing:2px;
+    line-height:1;
+    margin-bottom:12px;
+  }
+
+  .role-header p{
+    max-width:620px;
+    font-size:12px;
+    color:#9B93A4;
+    letter-spacing:1.5px;
+  }
+
+  .role-header::after{
+    display:none;
+  }
+
+  .role-cards{
+    max-width:820px;
+    grid-template-columns:1.35fr .85fr;
+    gap:14px;
+    align-items:stretch;
+  }
+
+  .role-card{
+    position:relative;
+    min-height:250px;
+    display:flex;
+    flex-direction:column;
+    justify-content:flex-end;
+    text-align:left;
+    border-radius:2px;
+    padding:26px;
+    overflow:hidden;
+    background:
+      linear-gradient(145deg,rgba(126,67,138,.14),transparent 42%),
+      #111016;
+    clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%);
+  }
+
+  .role-card:nth-child(2){
+    min-height:210px;
+    margin-top:40px;
+    background:
+      linear-gradient(145deg,rgba(169,40,56,.13),transparent 48%),
+      #111016;
+  }
+
+  .role-card::before{
+    content:"01";
+    position:absolute;
+    top:18px;
+    right:22px;
+    font:700 38px/1 monospace;
+    color:rgba(238,234,241,.07);
+  }
+
+  .role-card:nth-child(2)::before{ content:"02"; }
+
+  .role-card::after{
+    content:"";
+    position:absolute;
+    top:0;
+    left:0;
+    width:55%;
+    height:1px;
+    background:linear-gradient(90deg,var(--hunt-purple-bright),transparent);
+  }
+
+  .role-card:nth-child(2)::after{
+    background:linear-gradient(90deg,var(--hunt-red-bright),transparent);
+  }
+
+  .role-card:hover{
+    transform:translateY(-5px) skewX(-1deg);
+    border-color:var(--hunt-purple-bright);
+  }
+
+  .role-card .icon{
+    margin:0 0 18px;
+    border-radius:2px;
+    width:48px;
+    height:48px;
+    background:#0B0A0F;
+  }
+
+  .role-card h3{
+    font-size:17px;
+    letter-spacing:3px;
+  }
+
+  .role-card p{
+    max-width:430px;
+  }
+
+  /* Aplicaciones: ahora con estructura de HUD */
+  .app{
+    padding:28px 20px 50px;
+  }
+
+  .header{
+    max-width:940px;
+    margin-bottom:18px;
+    text-align:left;
+    padding:18px 20px 18px 72px;
+    border-bottom:1px solid var(--hunt-line);
+  }
+
+  .header h1{
+    font-size:24px;
+    letter-spacing:3px;
+    margin-bottom:5px;
+  }
+
+  .header p{
+    color:#81798B;
+  }
+
+  .header::after{
+    display:none;
+  }
+
+  .back-btn{
+    left:20px;
+    top:22px;
+    border-radius:2px;
+    border-color:#39313F;
+  }
+
+  /* Barra de estado tipo rango de cazador */
+  .status-container{
+    max-width:940px;
+    margin-bottom:14px;
+  }
+
+  .status-bar{
+    text-align:left;
+    padding:13px 18px 13px 24px;
+    border-radius:2px;
+    letter-spacing:2px;
+    font-size:12px;
+  }
+
+  .status-bar::before{
+    content:"◆";
+    color:var(--hunt-purple-bright);
+    margin-right:12px;
+  }
+
+  .status-bar.distraccion::before{
+    color:#FFF;
+  }
+
+  /* Vigía más cinematográfica */
+  .video-wrapper{
+    max-width:940px;
+    aspect-ratio:16/8.5;
+    border-radius:2px;
+    margin-bottom:14px;
+    border-color:#413747;
+    box-shadow:0 18px 50px rgba(0,0,0,.4);
+  }
+
+  .video-wrapper::before{
+    content:"LIVE // OPTICAL FEED";
+    position:absolute;
+    z-index:5;
+    top:12px;
+    left:14px;
+    padding:5px 8px;
+    background:rgba(7,7,10,.78);
+    border-left:2px solid var(--hunt-red);
+    font:700 9px monospace;
+    letter-spacing:2px;
+    color:#BEB7C4;
+  }
+
+  .video-wrapper::after{
+    border-color:rgba(180,91,192,.18);
+  }
+
+  /* Controles ahora en fila y con jerarquía invertida */
+  .controls{
+    max-width:940px;
+    flex-direction:row-reverse;
+    justify-content:flex-start;
+    align-items:stretch;
+    gap:10px;
+    margin-bottom:0;
+  }
+
+  .btn-start,.btn-stop{
+    width:auto;
+    min-width:190px;
+    padding:13px 24px;
+    border-radius:2px;
+  }
+
+  .btn-start{
+    order:1;
+    background:linear-gradient(135deg,#8D4799,#592F63);
+  }
+
+  .btn-stop{
+    order:2;
+    color:#A59CAB;
+  }
+
+  /* Info + vinculación en una composición horizontal */
+  .info-panel,
+  .link-panel{
+    max-width:940px;
+    margin-top:14px;
+    border-radius:2px;
+  }
+
+  .info-panel{
+    display:grid;
+    grid-template-columns:repeat(5,1fr);
+  }
+
+  .info-row{
+    min-height:76px;
+    flex-direction:column;
+    justify-content:center;
+    align-items:flex-start;
+    gap:8px;
+    border-bottom:0;
+    border-right:1px solid #211D27;
+    padding:13px 16px;
+  }
+
+  .info-row:last-child{
+    border-right:0;
+  }
+
+  .info-label{
+    font-size:9px;
+    color:#6F6878;
+  }
+
+  .info-value{
+    font-size:14px;
+  }
+
+  .link-panel{
+    position:relative;
+    padding:18px 20px;
+    border-left:3px solid #63366D;
+  }
+
+  .link-panel h2{
+    color:#A69DAD;
+    font-size:10px;
+    letter-spacing:3px;
+  }
+
+  /* Central: tarjetas de estadísticas más dinámicas */
+  .central-wrap{
+    max-width:940px;
+    gap:14px;
+  }
+
+  .central-stats{
+    grid-template-columns:1.3fr 1fr 1fr 1.4fr;
+    gap:8px;
+  }
+
+  .c-stat{
+    position:relative;
+    text-align:left;
+    padding:17px 18px;
+    min-height:86px;
+    border-radius:2px;
+    overflow:hidden;
+  }
+
+  .c-stat::after{
+    content:"";
+    position:absolute;
+    right:-15px;
+    bottom:-20px;
+    width:60px;
+    height:60px;
+    border:1px solid rgba(180,91,192,.15);
+    transform:rotate(45deg);
+  }
+
+  .c-stat:nth-child(2)::after{
+    border-color:rgba(225,74,87,.15);
+  }
+
+  .c-stat .lbl{
+    margin-bottom:9px;
+  }
+
+  .c-stat .val{
+    font-size:22px;
+  }
+
+  .slots-title{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    margin:8px 0;
+    color:#A69DAD;
+  }
+
+  .slots-title::after{
+    content:"";
+    flex:1;
+    height:1px;
+    background:linear-gradient(90deg,#39313F,transparent);
+  }
+
+  .camera-grid{
+    gap:10px;
+  }
+
+  .device-slot{
+    border-radius:2px;
+    padding:16px;
+  }
+
+  .device-slot.linked{
+    border-color:#504555;
+    background:linear-gradient(135deg,rgba(126,67,138,.07),#111016);
+  }
+
+  .device-card-head{
+    padding-bottom:9px;
+    border-bottom:1px solid #29242F;
+  }
+
+  .device-name{
+    letter-spacing:1.5px;
+  }
+
+  .device-thumb{
+    border-radius:2px;
+  }
+
+  .btn-add-slot{
+    border-radius:2px;
+    border-style:solid;
+    padding:11px;
+  }
+
+  /* Feed de alertas más parecido a registro de misión */
+  .alerts-panel{
+    border-radius:2px;
+  }
+
+  .alerts-panel-head{
+    padding:13px 18px;
+    background:#15121A;
+  }
+
+  .alert-item{
+    padding:11px 14px;
+    border-bottom-color:#211D27;
+  }
+
+  .alert-thumb{
+    width:76px;
+    height:52px;
+    border-radius:2px;
+    border-color:#39313F;
+  }
+
+  .alert-info .msg{
+    color:#8E8796;
+  }
+
+  .toast{
+    border-radius:2px;
+    border-left:3px solid var(--hunt-purple-bright);
+  }
+
+  /* Responsive */
+  @media(max-width:700px){
+    .role-cards{
+      grid-template-columns:1fr;
+    }
+    .role-card:nth-child(2){
+      margin-top:0;
+    }
+    .info-panel{
+      grid-template-columns:repeat(2,1fr);
+    }
+    .info-row{
+      border-right:1px solid #211D27;
+      border-bottom:1px solid #211D27;
+    }
+    .controls{
+      flex-direction:column;
+    }
+    .btn-start,.btn-stop{
+      width:100%;
+    }
+    .central-stats{
+      grid-template-columns:1fr 1fr;
+    }
+    .video-wrapper{
+      aspect-ratio:4/3;
+    }
+  }
+
+  @media(max-width:480px){
+    .role-header{
+      padding:22px 18px;
+    }
+    .header{
+      padding-left:0;
+      padding-top:58px;
+    }
+    .back-btn{
+      left:0;
+      top:10px;
+    }
+    .info-panel{
+      grid-template-columns:1fr 1fr;
+    }
+    .central-stats{
+      grid-template-columns:1fr 1fr;
+    }
+  }
+
+</style>
+</head>
+<body>
+
+<div class="toast-c" id="toastC"></div>
+
+<!-- ================= PANTALLA DE SELECCIÓN DE ROL ================= -->
+<div id="roleScreen">
+  <div class="role-header">
+    <h1>Nergigante // Vigilancia</h1>
+    <p>Vigilancia en tiempo real con alerta sonora de distracción<br>Elige tu puesto de cacería</p>
+  </div>
+  <div class="role-cards">
+    <div class="role-card" onclick="selectRole('camera')">
+      <div class="icon">📷</div>
+      <h3>Vigía</h3>
+      <p>Detecta el uso del celular con la cámara de este equipo y envía alertas a la central de monitoreo.</p>
+    </div>
+    <div class="role-card" onclick="selectRole('central')">
+      <div class="icon">🖥</div>
+      <h3>Sala de Cacería</h3>
+      <p>Recibe y visualiza las alertas de hasta 4 cámaras vinculadas en tiempo real.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= APP: CÁMARA ================= -->
+<div class="app" id="cameraApp">
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-spinner"></div>
+    <p id="loadingText">Cargando modelo de detección...</p>
+  </div>
+
+  <div class="header">
+    <button class="back-btn" onclick="goToRoleScreen()">‹ MENÚ</button>
+    <h1>Detector de Celular</h1>
+    <p>Vigilancia en tiempo real con alerta sonora de distracción</p>
+  </div>
+
+  <div class="status-container">
+    <div class="status-bar atento" id="statusBar">Estado: Atento</div>
+  </div>
+
+  <div class="video-wrapper" id="videoWrapper">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="video-placeholder" id="placeholder">
+      <div class="icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 7l-7 5 7 5V7z"/>
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+        </svg>
+      </div>
+      <p>Cámara inactiva</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn-start" id="btnStart" onclick="startSystem()">Comenzar Cacería</button>
+    <button class="btn-stop" id="btnStop" onclick="stopSystem()">Retirarse</button>
+  </div>
+
+  <div class="info-panel">
+    <div class="info-row"><span class="info-label">Modelo</span><span class="info-value" id="modelStatus">Sin cargar</span></div>
+    <div class="info-row"><span class="info-label">Cámara</span><span class="info-value" id="cameraStatus">Desconectada</span></div>
+    <div class="info-row"><span class="info-label">Detecciones</span><span class="info-value" id="detectionCount">0</span></div>
+    <div class="info-row"><span class="info-label">Confianza</span><span class="info-value" id="confidenceValue">—</span></div>
+    <div class="info-row"><span class="info-label">Alarma</span><span class="info-value" id="alarmStatus">Inactiva</span></div>
+  </div>
+
+  <!-- Vinculación con la Central -->
+  <div class="link-panel">
+    <h2>Vinculación con la Central</h2>
+    <div class="fg">
+      <label class="fl">ID de esta cámara (compártelo con la Central)</label>
+      <div class="peer-id-box">
+        <span id="camPeerId">Conectando...</span>
+        <button class="copy-btn" onclick="copyCamPeerId()">Copiar</button>
+      </div>
+    </div>
+    <div class="link-status" id="camLinkStatus"><div class="dot"></div><span id="camLinkStatusText">Sin central vinculada</span></div>
+  </div>
+</div>
+
+<!-- ================= APP: CENTRAL ================= -->
+<div class="app" id="centralApp">
+  <div class="header">
+    <button class="back-btn" onclick="goToRoleScreen()">‹ MENÚ</button>
+    <h1>Sala de Cacería</h1>
+    <p>Recibe alertas de hasta 4 cámaras vinculadas</p>
+  </div>
+
+  <div class="central-wrap">
+    <div class="central-stats">
+      <div class="c-stat"><div class="lbl">Dispositivos</div><div class="val" id="cDevices">0/4</div></div>
+      <div class="c-stat"><div class="lbl">Alertas</div><div class="val" id="cAlerts">0</div></div>
+      <div class="c-stat"><div class="lbl">Últimas 24h</div><div class="val" id="cRecent">0</div></div>
+      <div class="c-stat"><div class="lbl">Central ID</div><div class="val" id="cCentralId" style="font-size:12px;font-family:monospace;">…</div></div>
+    </div>
+
+    <div>
+      <div class="slots-title">Dispositivos vinculados</div>
+      <div id="deviceSlots" class="camera-grid"></div>
+    </div>
+
+    <div class="alerts-panel">
+      <div class="alerts-panel-head">
+        <span>Alertas Recibidas</span>
+        <span class="alerts-badge" id="alertsBadge">0</span>
+      </div>
+      <div class="alerts-body" id="alertsBody">
+        <div class="no-alerts">Sin alertas todavía</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TensorFlow.js & COCO-SSD (solo se usan en el rol Cámara) -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+<script>
+/* ============================================================
+   UTILIDADES GENERALES
+   ============================================================ */
+function toast(msg){
+  const c = document.getElementById('toastC');
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.textContent = msg;
+  c.appendChild(d);
+  setTimeout(() => d.remove(), 3500);
+}
+
+function genId(prefix){
+  return prefix + '-' + Math.random().toString(36).substring(2,8).toUpperCase();
+}
+
+/* ============================================================
+   SELECCIÓN DE ROL
+   ============================================================ */
+let currentRole = null;
+
+function selectRole(role){
+  currentRole = role;
+  document.getElementById('roleScreen').classList.add('hidden');
+  if(role === 'camera'){
+    document.getElementById('cameraApp').classList.add('active');
+    initCameraPeer();
+  } else {
+    document.getElementById('centralApp').classList.add('active');
+    initCentralPeer();
+  }
+}
+
+function goToRoleScreen(){
+  if(currentRole === 'camera' && isRunning) stopSystem();
+  if(camPeer) { try{ camPeer.destroy(); }catch(e){} camPeer = null; }
+  if(centralPeer) { try{ centralPeer.destroy(); }catch(e){} centralPeer = null; }
+  document.getElementById('cameraApp').classList.remove('active');
+  document.getElementById('centralApp').classList.remove('active');
+  document.getElementById('roleScreen').classList.remove('hidden');
+  currentRole = null;
+}
+
+/* ============================================================
+   ROL: CÁMARA — Estado y detección (COCO-SSD)
+   ============================================================ */
+let model = null;
+let stream = null;
+let animFrameId = null;
+let isRunning = false;
+let audioCtx = null;
+let alarmOscillator = null;
+let alarmGain = null;
+let isAlarmPlaying = false;
+let totalDetections = 0;
+
+const video = document.getElementById('webcam');
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+const statusBar = document.getElementById('statusBar');
+const placeholder = document.getElementById('placeholder');
+const btnStart = document.getElementById('btnStart');
+const btnStop = document.getElementById('btnStop');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const loadingText = document.getElementById('loadingText');
+
+/* ===== AUDIO ALARM (Web Audio API) ===== */
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function startAlarm() {
+  if (isAlarmPlaying) return;
+  initAudio();
+
+  alarmGain = audioCtx.createGain();
+  alarmGain.gain.setValueAtTime(0, audioCtx.currentTime);
+  alarmGain.connect(audioCtx.destination);
+
+  alarmOscillator = audioCtx.createOscillator();
+  alarmOscillator.type = 'square';
+  alarmOscillator.frequency.setValueAtTime(880, audioCtx.currentTime);
+  alarmOscillator.connect(alarmGain);
+  alarmOscillator.start();
+
+  const osc2 = audioCtx.createOscillator();
+  osc2.type = 'sawtooth';
+  osc2.frequency.setValueAtTime(660, audioCtx.currentTime);
+  osc2.connect(alarmGain);
+  osc2.start();
+
+  alarmGain.gain.linearRampToValueAtTime(0.15, audioCtx.currentTime + 0.1);
+
+  function sirenSweep() {
+    if (!isAlarmPlaying) return;
+    const now = audioCtx.currentTime;
+    alarmOscillator.frequency.setValueAtTime(880, now);
+    alarmOscillator.frequency.linearRampToValueAtTime(1100, now + 0.25);
+    alarmOscillator.frequency.linearRampToValueAtTime(880, now + 0.5);
+    alarmOscillator.frequency.linearRampToValueAtTime(660, now + 0.75);
+    alarmOscillator.frequency.linearRampToValueAtTime(880, now + 1.0);
+    setTimeout(sirenSweep, 1000);
+  }
+  sirenSweep();
+
+  alarmOscillator._secondary = osc2;
+  isAlarmPlaying = true;
+
+  document.getElementById('alarmStatus').textContent = 'ACTIVA';
+}
+
+function stopAlarm() {
+  if (!isAlarmPlaying || !alarmGain) return;
+
+  const now = audioCtx.currentTime;
+  alarmGain.gain.linearRampToValueAtTime(0, now + 0.15);
+
+  setTimeout(() => {
+    try {
+      alarmOscillator.stop();
+      if (alarmOscillator._secondary) alarmOscillator._secondary.stop();
+    } catch (e) { /* already stopped */ }
+    alarmOscillator = null;
+    alarmGain = null;
+  }, 200);
+
+  isAlarmPlaying = false;
+  document.getElementById('alarmStatus').textContent = 'Inactiva';
+}
+
+/* ===== ENVÍO DE ALERTAS A LA CENTRAL (PeerJS) ===== */
+let camPeer = null;
+let camConns = []; // conexiones de centrales vinculadas
+let lastAlertSentAt = 0;
+const ALERT_MIN_INTERVAL_MS = 4000;
+
+function initCameraPeer(){
+  const id = genId('CAM');
+  camPeer = new Peer(id, { debug: 0 });
+
+  camPeer.on('open', (myId) => {
+    document.getElementById('camPeerId').textContent = myId;
+  });
+
+  camPeer.on('connection', (conn) => {
+    camConns.push(conn);
+    updateCamLinkStatus();
+    toast('Central vinculada');
+
+    conn.on('close', () => {
+      camConns = camConns.filter(c => c !== conn);
+      updateCamLinkStatus();
+      toast('Central desvinculada');
+    });
+    conn.on('error', () => {
+      camConns = camConns.filter(c => c !== conn);
+      updateCamLinkStatus();
+    });
+  });
+
+  camPeer.on('error', (err) => {
+    if (err.type === 'unavailable-id') {
+      const newId = genId('CAM');
+      camPeer.destroy();
+      initCameraPeerWithId(newId);
+    } else {
+      console.error('Peer error (cámara):', err);
+    }
+  });
+}
+
+function initCameraPeerWithId(id){
+  camPeer = new Peer(id, { debug: 0 });
+  camPeer.on('open', (myId) => { document.getElementById('camPeerId').textContent = myId; });
+  camPeer.on('connection', (conn) => {
+    camConns.push(conn);
+    updateCamLinkStatus();
+    toast('Central vinculada');
+    conn.on('close', () => { camConns = camConns.filter(c => c !== conn); updateCamLinkStatus(); });
+  });
+}
+
+function updateCamLinkStatus(){
+  const box = document.getElementById('camLinkStatus');
+  const txt = document.getElementById('camLinkStatusText');
+  if (camConns.length > 0) {
+    box.classList.add('on');
+    txt.textContent = camConns.length === 1 ? '1 central vinculada' : camConns.length + ' centrales vinculadas';
+  } else {
+    box.classList.remove('on');
+    txt.textContent = 'Sin central vinculada';
+  }
+}
+
+function copyCamPeerId(){
+  const id = document.getElementById('camPeerId').textContent;
+  navigator.clipboard.writeText(id).then(() => toast('ID copiado')).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = id; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    toast('ID copiado');
+  });
+}
+
+function captureSnapshot(){
+  try {
+    const tmp = document.createElement('canvas');
+    tmp.width = video.videoWidth || 320;
+    tmp.height = video.videoHeight || 240;
+    tmp.getContext('2d').drawImage(video, 0, 0, tmp.width, tmp.height);
+    return tmp.toDataURL('image/jpeg', 0.6);
+  } catch (e) {
+    return null;
+  }
+}
+
+function sendAlertToCentrals(pct){
+  const now = Date.now();
+  if (now - lastAlertSentAt < ALERT_MIN_INTERVAL_MS) return;
+  lastAlertSentAt = now;
+  if (camConns.length === 0) return;
+
+  const data = {
+    type: 'alert',
+    severity: 'critical',
+    message: 'Uso de celular detectado (' + pct + '% confianza)',
+    confidence: pct,
+    time: new Date().toLocaleTimeString('es-ES', { hour12: false }),
+    timestamp: now,
+    image: captureSnapshot()
+  };
+
+  camConns.forEach(conn => {
+    if (conn.open) {
+      try { conn.send(data); } catch (e) { /* ignore */ }
+    }
+  });
+}
+
+function sendStatusToCentrals(status){
+  camConns.forEach(conn => {
+    if (conn.open) {
+      try { conn.send({ type: 'status', status, timestamp: Date.now() }); } catch (e) { /* ignore */ }
+    }
+  });
+}
+
+/* ===== DETECTION LOOP ===== */
+async function detect() {
+  if (!isRunning || !model) return;
+
+  try {
+    const predictions = await model.detect(video);
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const cellDetections = predictions.filter(
+      (p) => p.class === 'cell phone' && p.score > 0.5
+    );
+
+    if (cellDetections.length > 0) {
+      statusBar.textContent = '\u00a1DISTRACCI\u00d3N DETECTADA!';
+      statusBar.className = 'status-bar distraccion';
+      startAlarm();
+
+      let maxPct = 0;
+      cellDetections.forEach((det) => {
+        const [x, y, w, h] = det.bbox;
+        const pct = Math.round(det.score * 100);
+        if (pct > maxPct) maxPct = pct;
+
+        ctx.strokeStyle = '#E9E6EFFFF';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y, w, h);
+
+        const corner = 14;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(x, y + corner); ctx.lineTo(x, y); ctx.lineTo(x + corner, y);
+        ctx.moveTo(x + w - corner, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + corner);
+        ctx.moveTo(x + w, y + h - corner); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - corner, y + h);
+        ctx.moveTo(x + corner, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - corner);
+        ctx.stroke();
+
+        const label = `CELULAR ${pct}%`;
+        ctx.font = 'bold 14px monospace';
+        const textW = ctx.measureText(label).width;
+        ctx.fillStyle = '#E9E6EFFFF';
+        ctx.fillRect(x, y - 24, textW + 16, 24);
+        ctx.fillStyle = '#09080D000';
+        ctx.fillText(label, x + 8, y - 8);
+
+        totalDetections++;
+        document.getElementById('detectionCount').textContent = totalDetections;
+        document.getElementById('confidenceValue').textContent = pct + '%';
+      });
+
+      sendAlertToCentrals(maxPct);
+    } else {
+      statusBar.textContent = 'Estado: Atento';
+      statusBar.className = 'status-bar atento';
+      stopAlarm();
+      document.getElementById('confidenceValue').textContent = '\u2014';
+    }
+  } catch (err) {
+    console.error('Detection error:', err);
+  }
+
+  animFrameId = requestAnimationFrame(detect);
+}
+
+/* ===== CAMERA SETUP ===== */
+async function startCamera() {
+  loadingText.textContent = 'Activando cámara...';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await new Promise((resolve) => {
+      video.onloadedmetadata = () => {
+        video.play();
+        resolve();
+      };
+    });
+    placeholder.style.display = 'none';
+    document.getElementById('cameraStatus').textContent = 'Conectada';
+    return true;
+  } catch (err) {
+    console.error('Camera error:', err);
+    alert('No se pudo acceder a la cámara. Verifica los permisos del navegador.');
+    return false;
+  }
+}
+
+/* ===== MAIN START ===== */
+async function startSystem() {
+  btnStart.disabled = true;
+  loadingOverlay.classList.add('visible');
+  loadingText.textContent = 'Cargando modelo COCO-SSD...';
+
+  initAudio();
+
+  try {
+    if (!model) {
+      model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    }
+    document.getElementById('modelStatus').textContent = 'COCO-SSD Listo';
+
+    const cameraOk = await startCamera();
+    if (!cameraOk) {
+      btnStart.disabled = false;
+      loadingOverlay.classList.remove('visible');
+      return;
+    }
+
+    isRunning = true;
+    totalDetections = 0;
+    document.getElementById('detectionCount').textContent = '0';
+    detect();
+    sendStatusToCentrals('online');
+
+    btnStart.style.display = 'none';
+    btnStop.style.display = 'block';
+    loadingOverlay.classList.remove('visible');
+  } catch (err) {
+    console.error('Startup error:', err);
+    alert('Error al iniciar el sistema: ' + err.message);
+    btnStart.disabled = false;
+    loadingOverlay.classList.remove('visible');
+  }
+}
+
+/* ===== STOP ===== */
+function stopSystem() {
+  isRunning = false;
+  if (animFrameId) {
+    cancelAnimationFrame(animFrameId);
+    animFrameId = null;
+  }
+  stopAlarm();
+
+  if (stream) {
+    stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  statusBar.textContent = 'Estado: Atento';
+  statusBar.className = 'status-bar atento';
+  placeholder.style.display = '';
+  document.getElementById('cameraStatus').textContent = 'Desconectada';
+  document.getElementById('alarmStatus').textContent = 'Inactiva';
+  document.getElementById('confidenceValue').textContent = '\u2014';
+
+  btnStop.style.display = 'none';
+  btnStart.style.display = 'block';
+  btnStart.disabled = false;
+
+  sendStatusToCentrals('offline');
+}
+
+/* ============================================================
+   ROL: CENTRAL DE MONITOREO — multi-dispositivo (máx. 4)
+   ============================================================ */
+const MAX_DEVICES = 4;
+let centralPeer = null;
+let deviceSlots = [ { linked:false, conn:null, deviceId:null, lastImage:null, lastAlertAt:null, alertCount:0 } ];
+let centralAlerts = [];
+
+function initCentralPeer(){
+  const id = genId('CENTRAL');
+  centralPeer = new Peer(id, { debug: 0 });
+
+  centralPeer.on('open', (myId) => {
+    document.getElementById('cCentralId').textContent = myId;
+  });
+
+  centralPeer.on('error', (err) => {
+    if (err.type === 'unavailable-id') {
+      const newId = genId('CENTRAL');
+      centralPeer.destroy();
+      centralPeer = new Peer(newId, { debug: 0 });
+      centralPeer.on('open', (mid) => { document.getElementById('cCentralId').textContent = mid; });
+    } else {
+      console.error('Peer error (central):', err);
+    }
+  });
+
+  renderDeviceSlots();
+}
+
+function renderDeviceSlots(){
+  const container = document.getElementById('deviceSlots');
+  container.innerHTML = '';
+  container.dataset.count = String(deviceSlots.length);
+
+  deviceSlots.forEach((slot, idx) => {
+    const el = document.createElement('div');
+    el.className = 'device-slot' + (slot.linked ? ' linked' : '');
+
+    if (!slot.linked) {
+      el.innerHTML = `
+        <div class="slot-link-form">
+          <div class="fl">Vincular dispositivo ${idx + 1}</div>
+          <div class="slot-link-row">
+            <input class="fi" id="slotInput${idx}" placeholder="Pega el ID de la cámara (ej: CAM-XXXXXX)">
+            <button class="btn-link" onclick="linkDevice(${idx})">Vincular</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const s = slot.lastAlertAt ? new Date(slot.lastAlertAt).toLocaleTimeString('es-ES', { hour12:false }) : '—';
+      el.innerHTML = `
+        <div class="device-card-head">
+          <div class="device-name"><div class="dot"></div> ${slot.deviceId}</div>
+          <button class="btn-unlink" onclick="unlinkDevice(${idx})">Desvincular</button>
+        </div>
+        <div class="device-body">
+          <div class="device-thumb">
+            ${slot.lastImage ? `<img src="${slot.lastImage}" alt="Última captura">` : `<span class="placeholder-icon">📷</span>`}
+          </div>
+          <div class="device-meta">
+            <div>Estado: <strong>${slot.status === 'offline' ? 'Desconectada' : 'Vinculada'}</strong></div>
+            <div>Alertas recibidas: <strong>${slot.alertCount}</strong></div>
+            <div>Última alerta: <strong>${s}</strong></div>
+            <div><span class="device-status-badge ${slot.alertActive ? 'alerta' : ''}">${slot.alertActive ? 'Distracción activa' : 'Sin novedad'}</span></div>
+          </div>
+        </div>
+      `;
+    }
+    container.appendChild(el);
+  });
+
+  // Botón para agregar otro dispositivo (hasta 4), solo si el último está vinculado o no hay slots
+  if (deviceSlots.length < MAX_DEVICES) {
+    const lastLinked = deviceSlots.length === 0 || deviceSlots[deviceSlots.length - 1].linked;
+    const btn = document.createElement('button');
+    btn.className = 'btn-add-slot';
+    btn.textContent = '+ Vincular otro dispositivo (' + deviceSlots.length + '/' + MAX_DEVICES + ')';
+    btn.disabled = !lastLinked;
+    btn.onclick = addDeviceSlot;
+    container.appendChild(btn);
+  }
+
+  updateCentralStats();
+}
+
+function addDeviceSlot(){
+  if (deviceSlots.length >= MAX_DEVICES) return;
+  deviceSlots.push({ linked:false, conn:null, deviceId:null, lastImage:null, lastAlertAt:null, alertCount:0 });
+  renderDeviceSlots();
+}
+
+function linkDevice(idx){
+  const input = document.getElementById('slotInput' + idx);
+  const targetId = input.value.trim();
+  if (!targetId) { toast('Pega el ID de la cámara'); return; }
+
+  // Evitar vincular el mismo dispositivo dos veces
+  if (deviceSlots.some(s => s.linked && s.deviceId === targetId)) {
+    toast('Ese dispositivo ya está vinculado');
+    return;
+  }
+
+  const conn = centralPeer.connect(targetId, { reliable: true });
+
+  conn.on('open', () => {
+    deviceSlots[idx].linked = true;
+    deviceSlots[idx].conn = conn;
+    deviceSlots[idx].deviceId = targetId;
+    deviceSlots[idx].status = 'online';
+    deviceSlots[idx].alertActive = false;
+    renderDeviceSlots();
+    toast('Dispositivo vinculado: ' + targetId);
+  });
+
+  conn.on('data', (data) => handleIncomingData(idx, data));
+
+  conn.on('close', () => {
+    if (deviceSlots[idx]) {
+      deviceSlots[idx].status = 'offline';
+      renderDeviceSlots();
+      toast('Dispositivo desconectado: ' + targetId);
+    }
+  });
+
+  conn.on('error', () => {
+    toast('No se pudo vincular el dispositivo. Verifica el ID.');
+  });
+
+  setTimeout(() => {
+    if (!deviceSlots[idx].linked) {
+      toast('Tiempo de espera agotado al vincular. Verifica el ID.');
+    }
+  }, 8000);
+}
+
+function unlinkDevice(idx){
+  const slot = deviceSlots[idx];
+  if (slot && slot.conn) {
+    try { slot.conn.close(); } catch (e) {}
+  }
+  deviceSlots[idx] = { linked:false, conn:null, deviceId:null, lastImage:null, lastAlertAt:null, alertCount:0 };
+  renderDeviceSlots();
+}
+
+function handleIncomingData(idx, data){
+  const slot = deviceSlots[idx];
+  if (!slot) return;
+
+  if (data.type === 'status') {
+    slot.status = data.status;
+    if (data.status === 'online') slot.alertActive = false;
+    renderDeviceSlots();
+    return;
+  }
+
+  if (data.type === 'alert' || data.type === 'manual') {
+    slot.lastImage = data.image || slot.lastImage;
+    slot.lastAlertAt = data.timestamp || Date.now();
+    slot.alertCount++;
+    slot.alertActive = true;
+    centralAlerts.unshift({ deviceId: slot.deviceId, ...data });
+    if (centralAlerts.length > 200) centralAlerts.pop();
+
+    renderDeviceSlots();
+    renderAlertsFeed();
+    playCentralSound();
+    toast('Alerta recibida de ' + slot.deviceId);
+
+    // Vuelve a "sin novedad" a los pocos segundos si no llegan más alertas
+    setTimeout(() => {
+      if (slot.lastAlertAt === data.timestamp) {
+        slot.alertActive = false;
+        renderDeviceSlots();
+      }
+    }, 6000);
+  }
+}
+
+function renderAlertsFeed(){
+  const body = document.getElementById('alertsBody');
+  body.innerHTML = '';
+
+  if (centralAlerts.length === 0) {
+    body.innerHTML = '<div class="no-alerts">Sin alertas todavía</div>';
+  } else {
+    centralAlerts.slice(0, 50).forEach(a => {
+      const item = document.createElement('div');
+      item.className = 'alert-item';
+      item.innerHTML = `
+        <div class="alert-thumb">${a.image ? `<img src="${a.image}" alt="Captura">` : ''}</div>
+        <div class="alert-info">
+          <div class="top-row"><span class="dev">${a.deviceId}</span><span class="time">${a.time || ''}</span></div>
+          <div class="msg">${a.message || 'Alerta de distracción'}</div>
+        </div>
+      `;
+      body.appendChild(item);
+    });
+  }
+
+  document.getElementById('alertsBadge').textContent = centralAlerts.length;
+  updateCentralStats();
+}
+
+function updateCentralStats(){
+  const linkedCount = deviceSlots.filter(s => s.linked).length;
+  document.getElementById('cDevices').textContent = linkedCount + '/' + MAX_DEVICES;
+  document.getElementById('cAlerts').textContent = centralAlerts.length;
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  document.getElementById('cRecent').textContent = centralAlerts.filter(a => (a.timestamp || 0) > dayAgo).length;
+}
+
+function playCentralSound(){
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.connect(g); g.connect(ac.destination);
+    o.type = 'square'; g.gain.value = 0.08;
+    o.start();
+    o.frequency.setValueAtTime(880, ac.currentTime);
+    o.frequency.setValueAtTime(660, ac.currentTime + 0.12);
+    o.frequency.setValueAtTime(880, ac.currentTime + 0.24);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5);
+    o.stop(ac.currentTime + 0.5);
+  } catch (e) { /* ignore */ }
+}
+</script>
+</body>
+</html>
